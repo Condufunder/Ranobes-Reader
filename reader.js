@@ -33,7 +33,9 @@ function styleFor(theme,face,size,leading,bg,fg){
   return {face,size,leading,bg:paper,fg:ink}
 }
 function localPath(raw,kind) {
-  const path=clean(raw).replace(/^(?:https?:)?\/\/(?:www\.)?ranobes\.net\//i,'/').split(/[?#]/)[0]
+  // Index links sometimes use the site's .top alias. Keep only a checked
+  // relative path. Requests always go to the configured .net host.
+  const path=clean(raw).replace(/^(?:https?:)?\/\/(?:www\.)?ranobes\.(?:net|top)\//i,'/').split(/[?#]/)[0]
   if(!path || /^(?:[a-z]+:|\/\/)/i.test(path) || /[\s\\]/.test(path) || path.indexOf('..')!==-1) return ''
   const s=path[0]==='/'?path:'/'+path
   if(kind==='novel') return /^\/novels\/\d+-[^/]+\.html$/i.test(s) ? s : ''
@@ -116,8 +118,12 @@ function novel($,id){
   const author=clean(get(/^authors?\s*:/i).text()).replace(/^authors?\s*:\s*/i,'') ||
     clean(head.find('a').first().text())
   const status=clean(get(/^status in coo/i).text()).replace(/^.*?:\s*/,'')||'Unknown'
-  const description=$('.r-desription .cont-text, .r-description .cont-text').first()
-  description.find('script, style, .grey, button').remove()
+  const container=$('.r-desription .cont-text, .r-description .cont-text').first()
+  const full=container.find('.moreless__full').first()
+  const description=(clean(full.text())?full:container).clone()
+  description.find('script, style, .grey, button, .moreless__toggle, .moreless_btns, a[href*="/tags/genre/"]').remove()
+  description.find('br').replaceWith(' ')
+  description.find('p, div').each((_,node)=>{$(node).append(' ')})
   const desc=clean(description.text()) || clean($('meta[name=description]').attr('content')) || title
   const poster=$('.r-fullstory-poster').first()
   const rating=parseFloat($('#mc-fs-rate .rate-stat-num .bold').first().text())
@@ -128,47 +134,75 @@ function novel($,id){
   if(rating>0 && rating<=5) info.rating=rating
   return App.createSourceManga({id,mangaInfo:App.createMangaInfo(info)})
 }
-function chapterPage($,number){
-  let data
-  $('script').each((_,el)=>{
-    const script=$(el).text()
-    const assignment=/window\.__DATA__\s*=\s*\{/.exec(script)
-    if(!assignment) return
-    const start=assignment.index+assignment[0].length-1
+// Read JSON directly from the response. Some 0.8 Cheerio builds omit script
+// text. Never run site code, including the JSON.parse bootstrap script.
+function indexPayload(html){
+  const scripts=/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi
+  let block,legacy
+  while((block=scripts.exec(html))){
+    const body=block[2]
+    if(/(?:^|\s)id\s*=\s*(?:"chapters-data"|'chapters-data'|chapters-data(?=\s|$))/i.test(block[1])){
+      try{
+        const data=JSON.parse(body.trim())
+        if(data && Array.isArray(data.chapters) && data.chapters.length)return data
+      }catch(_){/* Look for the old format or rendered rows. */}
+    }
+    const assignment=/window\.__DATA__\s*=\s*(?=\{)/.exec(body)
+    if(!assignment || legacy)continue
+    const start=assignment.index+assignment[0].length
     let depth=0,quoted=false
-    for(let i=start;i<script.length;i++){
-      const ch=script[i]
+    for(let i=start;i<body.length;i++){
+      const ch=body[i]
       if(ch==='\\'&&quoted){i++;continue}
       if(ch==='"'){quoted=!quoted;continue}
       if(quoted)continue
-      if(ch==='{') depth++
+      if(ch==='{')depth++
       if(ch==='}'&&--depth===0){
-        try{data=JSON.parse(script.slice(start,i+1))}catch(_){}
+        try{
+          const data=JSON.parse(body.slice(start,i+1))
+          if(data && Array.isArray(data.chapters) && data.chapters.length)legacy=data
+        }catch(_){}
         break
       }
     }
-    if(data && Array.isArray(data.chapters)) return false
-  })
-  let rows=[],count=0,pages=1
-  if(data && Array.isArray(data.chapters) && data.chapters.length) {
-    if(data.cstart!=null && Number(data.cstart)!==number) throw Error('Ranobes returned another chapter page. Refresh to resume.')
-    count=Number(data.count_all || 0)
-    pages=Number(data.pages_count || (count && data.limit ? Math.ceil(count/data.limit):1))
-    rows=data.chapters.map(row=>({id:localPath(row.link,'chapter'),title:clean(row.title),date:clean(row.date)}))
-  } else {
-    // Also accept the server-rendered list when the site omits the JSON block.
-    $('.chapters__container .cat_block a[href]').each((_,el)=>{
+  }
+  return legacy
+}
+function chapterPage(html,number,bookId,cheerio){
+  const data=indexPayload(html)
+  const rows=[]
+  let count=0,pages=number
+  if(data){
+    if((data.book_id!=null && String(data.book_id)!==bookId) ||
+       (data.cstart!=null && Number(data.cstart)!==number))
+      throw Error('Ranobes returned another chapter page. Refresh to resume.')
+    count=Number(data.count_all||0)
+    pages=Number(data.pages_count || (count && data.limit?Math.ceil(count/Number(data.limit)):1))
+    const book=localPath(data.book_link,'novel')
+    const prefix='/novels/'+bookId+'-'
+    const slug=book.startsWith(prefix)?book.slice(prefix.length,-5):''
+    for(const row of data.chapters){
+      let id=localPath(row && row.link,'chapter')
+      if(row && !row.link && slug && /^\d+$/.test(String(row.id)))
+        id=localPath('/'+slug+'-'+bookId+'/'+row.id+'.html','chapter')
+      if(!id || !id.includes('-'+bookId+'/'))
+        throw Error('Ranobes returned an invalid chapter link on list page '+number+'. Refresh chapters.')
+      rows.push({id,title:clean(row.title),date:clean(row.date)})
+    }
+  }else{
+    const $=cheerio.load(html)
+    $('.chapters__container .cat_block a[href], .cat_block.cat_line > a[href]').each((_,el)=>{
       const a=$(el),id=localPath(a.attr('href'),'chapter')
-      if(id) rows.push({id,title:clean(a.attr('title')||a.text()),date:clean(a.find('time').attr('datetime'))})
+      if(id.includes('-'+bookId+'/'))rows.push({id,title:clean(a.attr('title')||a.find('h6').text()||a.text()),date:clean(a.find('time').attr('datetime'))})
     })
-    pages=number
     $('.navigation a[href], .pagination a[href]').each((_,el)=>{
-      const m=($(el).attr('href')||'').match(/\/page\/(\d+)/)
-      if(m)pages=Math.max(pages,Number(m[1]))
+      const m=($(el).attr('href')||'').match(/\/chapters\/(\d+)\/page\/(\d+)/)
+      if(m && m[1]===bookId)pages=Math.max(pages,Number(m[2]))
     })
   }
-  if(!rows.length||rows.some(x=>!x.id)||!Number.isSafeInteger(pages)||pages<number||pages>1000||!Number.isSafeInteger(count)||count<0)
-    throw Error('The Ranobes chapter list is incomplete. Open the site in Paperback and refresh chapters.')
+  if(!rows.length)throw Error('No chapter data on Ranobes list page '+number+'. Check website access in Paperback, then refresh chapters.')
+  if(!Number.isSafeInteger(pages)||pages<number||pages>1000||!Number.isSafeInteger(count)||count<0||count>100000)
+    throw Error('Invalid chapter count on Ranobes list page '+number+'. Refresh chapters.')
   return {rows,count,pages}
 }
 function chapterDate(s) {
@@ -189,6 +223,38 @@ function chapterRows(rows) {
     if(date) fields.time=date
     return App.createChapter(fields)
   })
+}
+// A position is counted from the oldest entry, never from the newest page.
+// This keeps IDs stable when new chapters are added at the front of the feed.
+const onDemandThreshold=12
+function positionAt(index,position){
+  if(!Number.isSafeInteger(position)||position<1||position>index.total)
+    throw Error('That chapter is outside the current list. Refresh chapters.')
+  const fromNewest=index.total-position
+  if(fromNewest<index.head)return [1,fromNewest]
+  if(position<=index.tail)return [index.pages,index.tail-position]
+  const middle=fromNewest-index.head
+  return [2+Math.floor(middle/index.width),middle%index.width]
+}
+function positionRows(index){
+  const chapters=[]
+  for(let position=index.total;position>=1;position--){
+    const [page,offset]=positionAt(index,position)
+    const row=index.saved[page] && index.saved[page][offset]
+    const number=position+index.shift
+    const fields={id:'rn-pos-'+index.number+'-'+position,chapNum:number,langCode:'en',sortingIndex:position}
+    if(row){
+      const m=/^(?:chapter|ch\.?)\s*#?\s*(\d+(?:\.\d+)?)\s*[:.\-–—]?\s*(.*)$/i.exec(row.title)
+      fields.name=m && Number(m[1])===number?m[2]:row.title
+      const date=chapterDate(row.date)
+      if(date)fields.time=date
+    }else{
+      fields.name=''
+      fields.group='Reading order'
+    }
+    chapters.push(App.createChapter(fields))
+  }
+  return chapters
 }
 function paragraphsFrom($){
   const body=$('#arrticle, #article .chapter-content').first()
@@ -253,16 +319,19 @@ class RanobesReader {
   }
   getCloudflareBypassRequest(){return App.createRequest({url:origin+'/',method:'GET'})}
   async getCloudflareBypassRequestAsync(){return this.getCloudflareBypassRequest()}
-  async document(path){
+  async html(path){
     if(!/^\/[^/]/.test(path))throw Error('Invalid Ranobes address.')
     const req=App.createRequest({url:origin+path,method:'GET',headers:{'Accept':'text/html','Referer':origin+'/'}})
     const res=await this.requestManager.schedule(req,1)
     const html=res.data || (res.rawData && res.rawData.toString()) || ''
-    if(res.status===403||res.status===503||/id\s*=\s*["']vb-captcha-shell["']|<title[^>]*>\s*(?:Just a moment|Access Denied|Checking your browser)/i.test(html))
+    if(res.status===403||res.status===503||/id\s*=\s*["']vb-captcha-shell["']|<title[^>]*>\s*(?:Just a moment|Access Denied|Checking your browser|DDoS-Guard)/i.test(html))
       throw Error('Ranobes needs a site check. Open Ranobes in Paperback’s website viewer, complete any verification and try again.')
     if(res.status===429)throw Error('Ranobes is rate limiting requests. Wait a few minutes and refresh.')
     if(res.status!==200 || !html)throw Error('Could not load Ranobes (HTTP '+res.status+'). Try again later.')
-    return this.cheerio.load(html)
+    return html
+  }
+  async document(path){
+    return this.cheerio.load(await this.html(path))
   }
   getMangaShareUrl(id){return id===example?repository+'/':origin+mustPath(id,'novel')}
   async getMangaShareUrlAsync(id){return this.getMangaShareUrl(id)}
@@ -355,12 +424,75 @@ class RanobesReader {
     this.active.set(number,pending)
     try{return await pending}finally{this.active.delete(number)}
   }
+  async indexPage(number,n){
+    const path='/chapters/'+number+'/'+(n>1?'page/'+n+'/':'')
+    return chapterPage(await this.html(path),n,number,this.cheerio)
+  }
+  async savePositions(index){
+    this.currentIndex=index
+    try{await this.write('index',JSON.stringify(index))}catch(_){/* Usable for this session. */}
+  }
+  async positions(number,first,prior){
+    const stamp=first.rows.map(r=>r.id).join('|')
+    if(prior && prior.format==='positions-v1' && prior.number===number && prior.stamp===stamp &&
+       prior.pages===first.pages && (!first.count||prior.total===first.count) && Date.now()-prior.checked<15*60*1000){
+      prior.saved[1]=first.rows
+      prior.checked=Date.now()
+      await this.savePositions(prior)
+      return prior
+    }
+    // Ranobes packs the middle pages but either end can be short. Measure
+    // both boundaries and check the calculated size against the site's count.
+    const second=await this.indexPage(number,2)
+    const last=await this.indexPage(number,first.pages)
+    const head=first.rows.length,tail=last.rows.length,width=second.rows.length
+    const total=head+tail+width*(first.pages-2)
+    if(total>100000 || [first,second,last].some(p=>p.pages!==first.pages || (p.count && p.count!==total)) ||
+       new Set([...first.rows,...second.rows,...last.rows].map(row=>row.id)).size!==head+width+tail)
+      throw Error('The chapter boundaries changed during loading. Refresh chapters to check them again.')
+    const oldest=last.rows[tail-1].title
+    const shift=/^(?:chapter|ch\.?)\s*0\b(?!\.\d)/i.test(oldest)?-1:0
+    const index={format:'positions-v1',number,stamp,total,head,tail,width,shift,pages:first.pages,
+      checked:Date.now(),saved:{1:first.rows,2:second.rows,[first.pages]:last.rows},recent:[]}
+    await this.savePositions(index)
+    return index
+  }
+  async resolvePosition(number,position){
+    let index=this.currentIndex
+    if(!index || index.number!==number)index=await this.loadObject('index')
+    if(!index || index.format!=='positions-v1' || index.number!==number || Date.now()-index.checked>15*60*1000){
+      const first=await this.indexPage(number,1)
+      if(first.pages<=onDemandThreshold)throw Error('The book length changed. Refresh chapters.')
+      index=await this.positions(number,first,index)
+    }
+    const [page,offset]=positionAt(index,position)
+    if(!index.saved[page]){
+      const result=await this.indexPage(number,page)
+      if(result.pages!==index.pages || (result.count && result.count!==index.total) ||
+          result.rows.length!==index.width){
+        index.checked=0
+        await this.savePositions(index)
+        throw Error('The chapter index has changed. Refresh chapters and reopen this entry.')
+      }
+      index.saved[page]=result.rows
+      index.recent=index.recent.filter(n=>n!==page)
+      index.recent.push(page)
+      if(index.recent.length>5)delete index.saved[index.recent.shift()]
+      await this.savePositions(index)
+    }
+    const entry=index.saved[page][offset]
+    if(!entry)throw Error('Missing entry on Ranobes list page '+page+'. Refresh chapters.')
+    return entry
+  }
   async list(number){
-    const fetchPage=async n=>chapterPage(await this.document('/chapters/'+number+'/'+(n>1?'page/'+n+'/':'')),n)
+    const fetchPage=n=>this.indexPage(number,n)
     const first=await fetchPage(1)
     const stamp=first.rows.map(r=>r.id).join('|')
     const record={number,stamp,total:first.count,limit:first.pages,at:Date.now(),last:1,rows:first.rows.slice()}
     const prior=await this.loadObject('index')
+    if(first.pages>onDemandThreshold){
+      return positionRows(await this.positions(number,first,prior))
+    }
     if(first.pages>1 && prior && prior.number===number && prior.stamp===stamp &&
        prior.total===first.count && prior.limit===first.pages && prior.last>1 && Date.now()-prior.at<15*60*1000){
       const boundary=await fetchPage(prior.last)
@@ -421,10 +553,14 @@ class RanobesReader {
     let paragraphs
     if(mangaId===example&&chapterId===example) paragraphs=sampleText
     else {
-      const path=mustPath(chapterId,'chapter')
       const novelNumber=mustPath(mangaId,'novel').match(/^\/novels\/(\d+)-/)[1]
+      const match=/^rn-pos-(\d+)-(\d+)$/.exec(chapterId)
+      if(match && match[1]!==novelNumber)throw Error('That entry belongs to another novel.')
+      const row=match?await this.resolvePosition(novelNumber,Number(match[2])):undefined
+      const path=mustPath(row?row.id:chapterId,'chapter')
       if(path.indexOf('-'+novelNumber+'/')===-1)throw Error('Refresh the novel to get its current chapter links.')
       paragraphs=paragraphsFrom(await this.document(path))
+      if(row && row.title && clean(paragraphs[0])!==row.title)paragraphs.unshift(row.title)
     }
     const book=typeset(paragraphs,await this.settings())
     let pages
@@ -459,6 +595,7 @@ class RanobesReader {
         await this.write(key,hex(text))
       })}))
     const clear=retain(App.createDUIButton({id:'rr_clear',label:'Clear local page and list cache',onTap:async()=>{
+      this.currentIndex=undefined
       await this.write('index','')
       for(let i=0;i<8;i++)await this.write('slot'+i,'')
     }}))

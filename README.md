@@ -4,7 +4,7 @@
 
 This independent English source turns public Ranobes chapter text into PNG pages on your device. It works with the Paperback 0.8 image reader interface. It is separate from ComixTo Plus.
 
-**Version 1.1.0** adds Latest Updates and Most Popular. Refresh the existing repository and update Ranobes Reader, then refresh Discover. This version keeps the 1.0.1 fix for image delivery.
+**Version 1.1.1** reads the new Ranobes chapter index and removes duplicate synopses. Refresh the existing repository and update Ranobes Reader. Reopen the book and choose **Refresh Chapters**.
 
 ## Install
 
@@ -28,6 +28,12 @@ Set **Browse order** in the source settings to choose which row appears first. I
 
 For a title search, open Ranobes Reader’s search filters and select one **Sort by** option. Most Popular uses the site’s view order. Latest Updates sorts matches by the latest chapter timestamp in batches of up to five result pages. A very broad title query can therefore show a newer result in a later batch. For a chronological list across the site, open Latest Updates in Discover. With no filter, title searches keep the site’s order.
 
+## Long chapter lists
+
+For books with more than 12 index pages, the extension checks the first, second and last pages and uses the site’s chapter count to map reading positions. Each end of the list can have a different number of entries. It loads other pages when you open a chapter. The reader shows the title from the site at the start of the text.
+
+Entries marked **Reading order** show a position in the book. This can differ from the printed chapter number for extras and split chapters. A new release at the newest end leaves existing position IDs unchanged. Adding or removing older entries can shift positions. Existing read markers and downloads from older versions may remain attached to URL-based IDs. Books with up to 12 pages keep their URL-based IDs.
+
 ## Reading
 
 Use **Settings → Sources → Ranobes Reader** to change the page theme, typeface, text size or line spacing. For **Custom colors**, enter a six-digit hex value in each color field. Reopen a chapter to see changes. Already downloaded pages retain their colors. For English books, try left-to-right or vertical reading with width fitting.
@@ -48,7 +54,7 @@ Choose Noto Sans or Noto Serif and a size from 14 through 24. Sizes are approxim
 - This is an experimental 0.8 release. Native iPhone rendering and downloads still need confirmation. Try the included sample first.
 - If the same fallback image appears on every page, try **Page delivery → Inline PNG** and reopen a fresh chapter. Some app versions may reject data URLs. Large chapters need more memory in inline mode.
 - If the site asks for verification, use Paperback’s built-in website viewer for Ranobes. Complete the check there, then retry. The extension does not solve challenges.
-- Loading thousands of chapter links can take a minute. Refresh to resume an interrupted list. A changed list may start over to avoid gaps.
+- If a new release changes the chapter index while you are reading, refresh chapters and reopen the entry. Refresh also resumes interrupted short lists.
 - The image reader does not offer selectable text, native text search or text-to-speech for rendered pages. The renderer targets English prose. Rare symbols may appear as a replacement glyph. Inline illustrations are represented by their alternative text when provided. Site comments and reader tools are omitted.
 
 ## Privacy
@@ -74,7 +80,7 @@ The build expects NotoSans-Regular.ttf and NotoSerif-Regular.ttf in /usr/share/f
 - reader.js handles website parsing, the native settings form, and the local chapter cache.
 - renderer.js wraps text, paginates, blends glyph masks and encodes indexed PNG images.
 - build.cjs produces the glyph masks from local fonts and bundles pako with the runtime.
-- test.cjs covers search, chapter listing and resumption, rendering, settings and page delivery.
+- test.cjs covers search, chapter listing and resumption, long-book position resolution, rendering, settings and page delivery.
 - index.html previews the same renderer with original sample text.
 
 For background on 0.8 image handling, see the [PopMango 0.8 conversion notes](https://github.com/PoppingMangoSources/popmango-paperback-sources/blob/3d79ec4631c121a9b35a034dd3337b522192b568/docs/CONVERSION.md). The renderer keeps the response length fixed using a private ancillary PNG chunk before IEND. A regression test simulates a failed raw data constructor and verifies the original buffer and decoded pixels.

@@ -203,6 +203,83 @@ test('chapter DOM fallback and safe URLs',async()=>{
   await assert.rejects(reader.getMangaDetails('//example.com/novels/101-abc.html'),/Invalid/)
   assert.equal(calls.length,1)
 })
+// Synthetic chapter entries, including the observed short first/last pages.
+const jsonIndex=data=>'<script type="application/json" id="chapters-data">\n'+JSON.stringify(data)+
+  '\n</script><script>window.__DATA__ = JSON.parse(document.getElementById("chapters-data").textContent)</script>'
+const pageURL=page=>'/chapters/101/'+(page===1?'':'page/'+page+'/')
+function longIndex(total=2787) {
+  const pages=Math.floor(total/25)+1, tail=24, headCount=total-tail-(pages-2)*25
+  const routes={}
+  for(let page=1;page<=pages;page++){
+    const length=page===1?headCount:page===pages?tail:25
+    const start=page===1?total:total-headCount-(page-2)*25
+    const chapters=Array.from({length},(_,i)=>row(start-i))
+    routes[pageURL(page)]=jsonIndex({book_id:101,chapters,pages_count:String(pages),count_all:String(total),cstart:page,limit:25})
+  }
+  return routes
+}
+test('embedded chapter data works without a rendered DOM or executing site scripts',async()=>{
+  const data={book_id:'101',book_link:url+id,chapters:[
+    {title:'Chapter 2: Rain',link:'https://ranobes.top'+head+'30.html'},
+    {title:'Chapter 1: Wind',id:'20'}
+  ],pages_count:'1',count_all:'2'}
+  const {reader}=mock({[pageURL(1)]:jsonIndex(data)})
+  const rows=await reader.getChapters(id)
+  assert.deepEqual(Array.from(rows,r=>r.id),[head+'30.html',head+'20.html'])
+  assert.equal(rows[0].name,'Rain')
+  const legacy=mock({[pageURL(1)]:'<script id="chapters-data">bad</script>'+index(1,[5],1,1)})
+  assert.equal((await legacy.reader.getChapters(id))[0].chapNum,5)
+  data.chapters[0].link='https://unrelated.example'+head+'30.html'
+  await assert.rejects(mock({[pageURL(1)]:jsonIndex(data)}).reader.getChapters(id),/invalid chapter link/)
+  data.book_id=987
+  await assert.rejects(mock({[pageURL(1)]:jsonIndex(data)}).reader.getChapters(id),/another chapter page/)
+})
+test('a 2,787-entry index needs only three list requests and resolves every position correctly',async()=>{
+  const routes=longIndex()
+  const {reader,calls,state}=mock(routes)
+  const chapters=await reader.getChapters(id)
+  assert.equal(chapters.length,2787)
+  assert.equal(new Set(chapters.map(c=>c.id)).size,2787)
+  assert.deepEqual(calls,[pageURL(1),pageURL(2),pageURL(112)])
+  assert.equal(chapters[0].chapNum,2787)
+  assert.equal(chapters[2786].chapNum,1)
+  // Resolve from a new instance, as when the library opens a saved chapter.
+  const reopened=mock(routes,state)
+  for(const num of [1,24,25,49,50,1375,2749,2750,2774,2775,2787]){
+    const link=row(num).link.slice(url.length)
+    routes[link]=article
+    const slot=chapters[2787-num].id
+    const detail=await reopened.reader.getChapterDetails(id,slot)
+    assert.equal(detail.id,slot)
+    assert.equal(reopened.calls.at(-1),link)
+  }
+  assert.equal(reopened.calls.filter(path=>path===pageURL(111)).length,1)
+  for(let n=1;n<=2787;n++){
+    const actual=await reopened.reader.resolvePosition('101',n)
+    assert.equal(actual.id,row(n).link.slice(url.length))
+  }
+  assert.ok(Object.keys(JSON.parse(state.get('rr1_index')).saved).length<=8)
+  await assert.rejects(reopened.reader.getChapterDetails(id,'rn-pos-101-2788'),/outside/)
+  await assert.rejects(reopened.reader.getChapterDetails(id,'rn-pos-102-1000'),/another novel/)
+})
+test('adding a chapter preserves reading positions and a changed middle page fails safely',async()=>{
+  const routes=longIndex()
+  const {reader}=mock(routes)
+  const oldChapters=await reader.getChapters(id)
+  Object.assign(routes,longIndex(2788))
+  const newChapters=await reader.getChapters(id)
+  assert.equal(newChapters[1].id,oldChapters[0].id)
+  assert.equal(newChapters[2787].id,oldChapters[2786].id)
+  assert.equal((await reader.resolvePosition('101',2775)).id,row(2775).link.slice(url.length))
+  routes[pageURL(3)]=jsonIndex({book_id:101,chapters:[row(2749)],pages_count:112,count_all:2788,cstart:3})
+  await assert.rejects(reader.resolvePosition('101',2749),/index has changed/)
+})
+test('details use only the expanded synopsis and remove the toggle',async()=>{
+  const description='<div class="moreless__short">A winter night...<a class="moreless__toggle">Read more</a></div>'+
+    '<div class="moreless__full"><div>A winter night.<br>Two birds.</div><a class="moreless_btns">Collapse</a></div>'
+  const {reader}=mock({[id]:info.replace('Lines &amp; stars',description)})
+  assert.equal((await reader.getMangaDetails(id)).mangaInfo.desc,'A winter night. Two birds.')
+})
 test('article text, local persistence, unchanged ordinary images and opaque URLs',async()=>{
   const chapter=head+'20.html'
   const {reader,state,calls}=mock({[chapter]:article})
