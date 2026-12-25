@@ -31,7 +31,7 @@ function mock(fixtures={},state=new Map()){
     createRawData:()=>null,
     createByteArray:raw=>new Uint8Array(raw.buffer,raw.byteOffset,raw.byteLength)
   }
-  for(const k of ['SourceManga','MangaInfo','PagedResults','Request','PartialSourceManga','Chapter','ChapterDetails',
+  for(const k of ['SourceManga','MangaInfo','PagedResults','Request','PartialSourceManga','Chapter','ChapterDetails','TagSection','Tag',
     'HomeSection','DUIBinding','DUISelect','DUIInputField','DUIButton','DUISection'])App['create'+k]=v=>v
   const context={App}
   vm.runInNewContext(source,context,{timeout:2500,contextCodeGeneration:{strings:false,wasm:false}})
@@ -66,17 +66,17 @@ test('0.8 manifest, install link and bundle exports match',()=>{
   assert.equal(deep.searchParams.get('url'),'https://condufunder.github.io/Ranobes-Reader')
   assert.equal(deep.searchParams.get('displayName'),entry.name)
 })
-test('search, direct novel links, discovery, pagination and details',async()=>{
-  const {reader,calls}=mock({'/f/l.title=The+Lantern/':catalog,'/novels/':catalog,'/novels/page/2/':catalog,[id]:info})
+test('search, direct novel links, pagination and details',async()=>{
+  const {reader,calls}=mock({'/f/l.title=The+Lantern/':catalog,'/novels/':catalog,'/novels/page/2/':card(200,70),[id]:info})
   const hits=await reader.getSearchResults({title:'The Lantern'})
   assert.equal(hits.results[0].mangaId,id)
   assert.equal(hits.results[0].image,url+'/uploads/posts/thumb.jpg')
   assert.equal(hits.metadata.page,2)
-  const home=[]
-  await reader.getHomePageSections(s=>home.push(s))
-  assert.equal(home[0].items[0].title,'Reader Preview')
-  assert.equal(home[1].items[0].title,'The Lantern')
-  await reader.getViewMoreItems('novels',hits.metadata)
+  const novels=await reader.getViewMoreItems('novels')
+  assert.equal(novels.results[0].title,'The Lantern')
+  const last=await reader.getViewMoreItems('novels',novels.metadata)
+  assert.equal(last.results[0].title,'Book 200')
+  assert.equal(last.metadata,undefined)
   assert.equal(calls[2],'/novels/page/2/')
   const book=await reader.getMangaDetails(id)
   assert.equal(book.mangaInfo.titles[0],'The Lantern')
@@ -85,6 +85,95 @@ test('search, direct novel links, discovery, pagination and details',async()=>{
   assert.equal(book.mangaInfo.desc,'Lines & stars')
   assert.equal(book.mangaInfo.image,url+'/uploads/posts/book.png')
   assert.equal((await reader.searchRequest({title:url+id})).results[0].mangaId,id)
+})
+const moreLink='<div class="navigation"><span class="page_next"><a href="/page/2/">next</a></span></div>'
+const popularRoute='/f/sort=news_read/order=desc/'
+const updated=(key,n,num,slug='book-v7123')=>'<div class="block story_line story_line-img"><a href="/'+slug+'-'+key+'/'+n+'.html"><i class="image cover"><img class="cover__img" src="/uploads/posts/'+key+'.webp"></i><h3 class="title small ellipses">Book '+key+'</h3><span class="subtitle ellipses">Chapter '+num+': A title</span><em class="small grey">5 minutes ago</em></a></div>'
+const card=(key,stamp,views='1 200')=>'<article class="block story shortstory mod-poster"><figure class="cover"><img src="/uploads/posts/'+key+'.webp"></figure><h2 class="title"><a href="/novels/'+key+'-book-v7123.html">Book '+key+'</a></h2><div class="up_label"><time data-ago="'+stamp+'">recent</time></div><span class="meta_author" title="MTL">AI</span><span class="meta_author" title="Unique views: '+views+'">views</span></article>'
+const feeds={
+  '/updates/':updated(101,300,7.5,'the-lantern')+updated(101,299,7,'the-lantern')+updated(107,298,11)+moreLink,
+  '/updates/page/2/':updated(107,297,10)+updated(108,296,1),
+  [popularRoute]:card(107,100,'2 830 199')+card(110,110)+moreLink,
+  [popularRoute+'page/2/']:card(110,110)+card(109,120,'870'),
+  '/novels/':catalog
+}
+const sortTag=order=>({id:'order-'+order})
+const keys=page=>Array.from(page.results,v=>v.mangaId)
+test('Discover lists and empty searches respect the saved browsing preference',async()=>{
+  const {reader,state,calls}=mock(feeds)
+  const home=[]
+  await reader.getHomePageSections(s=>home.push(s))
+  assert.deepEqual(home.map(x=>x.title),['Latest Updates','Most Popular','All Novels','Test your reader'])
+  assert.deepEqual(calls,['/updates/',popularRoute,'/novels/'])
+  assert.ok(home[0].containsMoreItems && home[1].containsMoreItems)
+  assert.equal(home[0].items.length,2)
+  assert.equal(home[0].items[0].mangaId,id)
+  assert.equal(home[0].items[1].mangaId,home[1].items[0].mangaId)
+  assert.equal(home[0].items[0].subtitle,'Ch. 7.5 · 5 minutes ago')
+  assert.equal(home[0].items[0].image,url+'/uploads/posts/101.webp')
+  assert.equal(home[1].items[0].subtitle,'2,830,199 views')
+  assert.equal(home[3].items[0].title,'Reader Preview')
+  const ui=await getUI(reader)
+  assert.equal((await ui.browse.value.get())[0],'latest')
+  await ui.browse.value.set(['popular'])
+  const next=mock(feeds,state).reader
+  const page=await next.getSearchResults({title:''})
+  assert.equal(page.results[0].title,'Book 107')
+  const second=[]
+  await next.getHomePageSections(s=>second.push(s))
+  assert.deepEqual(second.map(x=>x.id),['popular','latest','novels','preview'])
+  assert.equal((await next.getViewMoreItems('latest')).results[0].mangaId,id)
+})
+test('view-more keeps separate feeds, handles overlap, and ends on the last page',async()=>{
+  const {reader,calls}=mock(feeds)
+  for(const [order,base,expected] of [['latest','/updates/',108],['popular',popularRoute,109]]){
+    const first=await reader.getViewMoreItems(order)
+    const second=await reader.getViewMoreItems(order,first.metadata)
+    assert.equal(calls.at(-1),base+'page/2/')
+    assert.deepEqual(keys(second),['/novels/'+expected+'-book-v7123.html'])
+    assert.equal(second.metadata,undefined)
+  }
+  const skipped=mock({...feeds,'/updates/page/2/':updated(107,293,6)+moreLink,'/updates/page/3/':updated(111,290,1)})
+  const first=await skipped.reader.getViewMoreItems('latest')
+  assert.equal((await skipped.reader.getViewMoreItems('latest',first.metadata)).results[0].title,'Book 111')
+})
+test('Sort by filters handle real chapter dates, total views and regular title search',async()=>{
+  const {reader,calls}=mock({...feeds,'/f/l.title=Book+Name/':card(107,100)+moreLink,
+    '/f/l.title=Book+Name/page/2/':card(110,500)+card(109,200),
+    '/f/l.title=Book+Name/sort=news_read/order=desc/':card(108,300)})
+  assert.deepEqual(Array.from((await reader.getTags())[0].tags,t=>t.id),['order-latest','order-popular','order-novels'])
+  const sorted=order=>reader.getSearchResults({title:'Book Name',includedTags:[sortTag(order)]})
+  assert.equal((await sorted('popular')).results[0].title,'Book 108')
+  const byTime=await sorted('latest')
+  assert.deepEqual(Array.from(byTime.results,x=>x.title),['Book 110','Book 109','Book 107'])
+  assert.equal(byTime.metadata,undefined)
+  assert.equal((await reader.getSearchResults({title:'Book Name'})).results[0].title,'Book 107')
+  assert.equal(calls.at(-1),'/f/l.title=Book+Name/')
+  await assert.rejects(reader.getSearchResults({includedTags:[sortTag('popular'),sortTag('latest')]}),/Choose one/)
+  await reader.getSearchResults({includedTags:[sortTag('popular')]})
+  assert.equal(calls.at(-1),popularRoute)
+})
+test('Latest title sort limits requests and continues to the next batch',async()=>{
+  const path='/f/l.title=wide/'
+  const routes={[path]:card(101,1)+moreLink}
+  for(let i=2;i<=6;i++)routes[path+'page/'+i+'/']=card(100+i,i)+(i===6?'':moreLink)
+  const {reader,calls}=mock(routes)
+  const q={title:'wide',includedTags:[sortTag('latest')]}
+  const page=await reader.getSearchResults(q)
+  assert.equal(calls.length,5)
+  assert.equal(page.metadata.page,6)
+  assert.equal(page.results[0].title,'Book 105')
+  const second=await reader.getSearchResults(q,page.metadata)
+  assert.equal(second.metadata,undefined)
+  assert.equal(second.results[0].title,'Book 106')
+})
+test('a broken feed leaves the others usable and verification stops extra requests',async()=>{
+  const home=[]
+  await mock({...feeds,'/updates/':{status:500}}).reader.getHomePageSections(s=>home.push(s.id))
+  assert.deepEqual(home,['popular','novels','preview'])
+  const {reader,calls}=mock({...feeds,'/updates/':{status:403}})
+  await assert.rejects(reader.getHomePageSections(()=>{}),/site check/)
+  assert.deepEqual(calls,['/updates/'])
 })
 test('newest first, decimal numbers, chapter zero, deduplication and dates',async()=>{
   const {reader,calls}=mock({'/chapters/101/':index(1,[3,2.5]),'/chapters/101/page/2/':index(2,[2.5,2,1]),'/chapters/101/page/3/':index(3,[0])})

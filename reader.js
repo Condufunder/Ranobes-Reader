@@ -9,10 +9,12 @@ const example = 'reader-preview'
 const RanobesReaderInfo = {
   version:VERSION, name:'Ranobes Reader', icon:'icon.png', author:'Condufunder',
   authorWebsite:'https://github.com/Condufunder/Ranobes-Reader',
-  description:'English light novels with four Ranobes color themes, adjustable type and local page rendering for Paperback 0.8.',
+  description:'Browse latest chapter updates or the most popular novels by views. Four Ranobes color themes and local page rendering for Paperback 0.8.',
   contentRating:'MATURE', websiteBaseURL:origin,language:'en',sourceTags:[{text:'English',type:'info'}],intents:53
 }
+const lists = {latest:'Latest Updates',popular:'Most Popular',novels:'All Novels'}
 const options = {
+  browse:['Browse order','latest',lists],
   theme:['Page theme','amoled',{green:'Green',dark:'Dark Green',blue:'Dark Blue',amoled:'Dark Amoled',custom:'Custom colors'}],
   face:['Typeface','sans',{sans:'Noto Sans',serif:'Noto Serif'}],
   size:['Text size','18',{'14':'14 · Small','16':'16','18':'18 · Default','20':'20','22':'22','24':'24 · Large'}],
@@ -44,7 +46,7 @@ function mustPath(id,kind) {
   return path
 }
 function imageFor(container){
-  const figure=container.find('figure.cover, .fit-cover').first()
+  const figure=container.find('figure.cover, .fit-cover, i.image.cover').first()
   const image=figure.find('img').first()
   for(const el of [figure,image]){
     const css=(el.attr('style')||'').match(/url\(\s*['"]?([^\s'")]+)/i)
@@ -55,17 +57,51 @@ function imageFor(container){
   }
   return media+'icon.png'
 }
-function catalog($,page) {
-  const results=[], seen=new Set()
-  $('article.block.story.shortstory, article.rank-story').each((_,node)=>{
-    const card=$(node), anchor=card.find('h2.title a').first()
-    const mangaId=localPath(anchor.attr('href'),'novel'), title=clean(anchor.text())
-    if(!mangaId||!title||seen.has(mangaId)) return
-    seen.add(mangaId)
-    results.push(App.createPartialSourceManga({mangaId,title,image:imageFor(card)}))
+// Update links lead to individual chapters. Rebuild the same novel path
+// used by title search so opening a card preserves the library identity.
+function updateNovel(card){
+  const path=localPath(card.find('a[href]').first().attr('href'),'chapter')
+  const match=path.match(/^\/([^/]+)-(\d+)\/\d+\.html$/i)
+  return match?localPath('/novels/'+match[2]+'-'+match[1]+'.html','novel'):''
+}
+function updateLabel(card) {
+  const chapter=clean(card.find('.subtitle').first().text())
+  const match=/^chapter\s+(\d+(?:\.\d+)?)/i.exec(chapter)
+  const age=clean(card.find('em').first().text())
+  return [match?'Ch. '+match[1]:chapter,age].filter(Boolean).join(' · ')
+}
+function viewLabel(card) {
+  const stat=card.find('.meta_author[title]').toArray().map(el=>el.attribs.title)
+    .find(title=>/^(?:unique\s+)?views\s*:/i.test(title))
+  const digits=stat && stat.replace(/[^\d]/g,'')
+  return digits?digits.replace(/\B(?=(\d{3})+(?!\d))/g,',')+' views':''
+}
+function catalog($,updates,order,seen) {
+  const rows=[]
+  const selector=updates?'div.block.story_line.story_line-img':'article.block.story.shortstory, article.rank-story'
+  $(selector).each((_,node)=>{
+    const card=$(node), link=card.find('h2.title a').first()
+    const mangaId=updates?updateNovel(card):localPath(link.attr('href'),'novel')
+    const title=clean(updates?card.find('h3.title').first().text():link.text())
+    if(!mangaId||!title) return
+    const key=mangaId.match(/^\/novels\/(\d+)-/)[1]
+    if(seen.has(key)) return
+    seen.add(key)
+    const item={mangaId,title,image:imageFor(card)}
+    const time=card.find('.up_label time, time[data-ago]').first()
+    const seconds=Number(time.attr('data-ago')) || Date.parse(time.attr('datetime')||'')/1000 || 0
+    const subtitle=updates?updateLabel(card):order==='popular'?viewLabel(card):order==='latest'?clean(time.text()):''
+    if(subtitle)item.subtitle=subtitle
+    rows.push({item,seconds})
   })
-  const more=results.length>0 && $('.navigation .page_next a, a[rel="next"]').length>0
-  return App.createPagedResults({results,metadata:more?{page:page+1}:undefined})
+  return {rows,more:$('.navigation .page_next a, a[rel="next"]').length>0}
+}
+function listingRoute(order,title){
+  if(!title && order==='latest')return '/updates/'
+  const filters=[]
+  if(title)filters.push('l.title='+encodeURIComponent(title).replace(/%20/g,'+'))
+  if(order==='popular')filters.push('sort=news_read','order=desc')
+  return filters.length?'/f/'+filters.join('/')+'/':'/novels/'
 }
 function novel($,id){
   const head=$('h1.title').first()
@@ -237,8 +273,14 @@ class RanobesReader {
     })})
     return novel(await this.document(mustPath(id,'novel')),id)
   }
-  async getSearchTags(){return []}
-  async getTags(){return []}
+  async getSearchTags(){
+    return [App.createTagSection({id:'order',label:'Sort by (pick one)',tags:[
+      App.createTag({id:'order-latest',label:lists.latest}),
+      App.createTag({id:'order-popular',label:lists.popular}),
+      App.createTag({id:'order-novels',label:'Site order'})
+    ]})]
+  }
+  async getTags(){return this.getSearchTags()}
   async supportsTagExclusion(){return false}
   searchRequest(query,metadata){return this.getSearchResults(query,metadata)}
   previewCard(){
@@ -252,20 +294,58 @@ class RanobesReader {
       const info=(await this.getMangaDetails(direct)).mangaInfo
       return App.createPagedResults({results:[App.createPartialSourceManga({mangaId:direct,image:info.image,title:info.titles[0]})]})
     }
-    const page=metadata && Number.isSafeInteger(metadata.page)&&metadata.page>0?metadata.page:1
-    const route=title?'/f/l.title='+encodeURIComponent(title).replace(/%20/g,'+')+'/':'/novels/'
-    const result=catalog(await this.document(route+(page>1?'page/'+page+'/':'')),page)
-    if(!title&&!result.results.length)throw Error('Could not read the Ranobes catalog. Check website access in Paperback.')
-    return result
+    const chosen=((query && query.includedTags)||[]).filter(tag=>/^order-(latest|popular|novels)$/.test(tag.id))
+    if(chosen.length>1)throw Error('Choose one option under Sort by.')
+    const order=chosen.length?chosen[0].id.slice(6):title?'novels':await this.option('browse')
+    return this.listing(order,title,metadata)
+  }
+  async listing(order,title,metadata){
+    const route=listingRoute(order,title)
+    const next=metadata && (!metadata.order||metadata.order===order) &&
+      Number.isSafeInteger(metadata.page) && metadata.page>0
+    let page=next?metadata.page:1
+    const seen=new Set(next && Array.isArray(metadata.seen)?metadata.seen:[])
+    const latestSearch=order==='latest' && !!title
+    const rows=[]
+    let more=false
+    // The updates feed is chronological. For a title filter Ranobes only
+    // provides chapter timestamps on results. Its editdate is a book edit.
+    // Sort a bounded batch to avoid crawling the site for broad searches.
+    for(let pass=0;pass<5;pass++){
+      const $=await this.document(route+(page>1?'page/'+page+'/':''))
+      const data=catalog($,order==='latest' && !title,order,seen)
+      rows.push(...data.rows)
+      more=data.more
+      page++
+      if(!more || (!latestSearch && rows.length))break
+    }
+    if(!rows.length && !title && !next)throw Error('Could not read '+lists[order]+'. Check website access in Paperback.')
+    if(latestSearch)rows.sort((a,b)=>b.seconds-a.seconds)
+    const results=rows.map(row=>App.createPartialSourceManga(row.item))
+    const cursor=more && results.length?{page,order,seen:Array.from(seen)}:undefined
+    return App.createPagedResults({results,metadata:cursor})
   }
   async getHomePageSections(callback){
-    const preview=App.createHomeSection({id:'preview',title:'Test your reader',items:[this.previewCard()],containsMoreItems:false,type:'singleRowNormal'})
-    callback(preview)
-    const result=await this.getSearchResults({title:''})
-    callback(App.createHomeSection({id:'novels',title:'Novels',items:result.results,containsMoreItems:!!result.metadata,type:'singleRowNormal'}))
+    const first=await this.option('browse')
+    const sections=[first,...Object.keys(lists).filter(id=>id!==first)]
+    let firstError,loaded=0
+    for(const id of sections){
+      let result
+      try{result=await this.listing(id,'')}
+      catch(error){
+        if(!firstError)firstError=error
+        if(/site check|rate limiting/.test(String(error)))break
+        continue
+      }
+      callback(App.createHomeSection({id,title:lists[id],items:result.results,containsMoreItems:!!result.metadata,type:'singleRowNormal'}))
+      loaded++
+    }
+    callback(App.createHomeSection({id:'preview',title:'Test your reader',items:[this.previewCard()],containsMoreItems:false,type:'singleRowNormal'}))
+    if(!loaded && firstError)throw firstError
   }
   async getViewMoreItems(id,metadata){
-    return id==='novels'?this.getSearchResults({title:''},metadata):App.createPagedResults({results:[]})
+    if(!Object.prototype.hasOwnProperty.call(lists,id))return App.createPagedResults({results:[]})
+    return this.listing(id,'',metadata)
   }
   async getChapters(id){
     if(id===example)return [App.createChapter({id:example,name:'The Last Lantern',chapNum:1,langCode:'en',sortingIndex:1})]
@@ -382,10 +462,10 @@ class RanobesReader {
       await this.write('index','')
       for(let i=0;i<8;i++)await this.write('slot'+i,'')
     }}))
-    const rows=[select('theme'),select('face'),select('size'),select('leading'),
+    const rows=[select('browse'),select('theme'),select('face'),select('size'),select('leading'),
       color('bg','Custom background','#19191a'),color('fg','Custom text','#cccccc'),select('delivery'),clear]
     return retain(App.createDUISection({id:'rr_main',isHidden:false,header:'Ranobes Reader',
-      footer:'Reopen the chapter to apply changes. Custom colors use #RRGGBB. If the standard test page fails, try Inline PNG. Clearing this cache also expires open pages.',
+      footer:'Browse order sets the first Discover row and empty searches. Most Popular uses total views. Refresh Discover after a change. Reopen a chapter for new colors or type. Custom colors use #RRGGBB. Clearing the cache expires open pages.',
       rows:async()=>rows}))
   }
 }

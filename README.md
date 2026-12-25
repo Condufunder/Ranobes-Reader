@@ -4,7 +4,7 @@
 
 This independent English source turns public Ranobes chapter text into PNG pages on your device. It works with the Paperback 0.8 image reader interface. It is separate from ComixTo Plus.
 
-**Version 1.0.1** addresses the byteArray error on iOS. Refresh the repository, update Ranobes Reader, choose **Standard** under Page delivery, then close and reopen Reader Preview. Previously downloaded pages keep their old contents.
+**Version 1.1.0** adds Latest Updates and Most Popular. Refresh the existing repository and update Ranobes Reader, then refresh Discover. This version keeps the 1.0.1 fix for image delivery.
 
 ## Install
 
@@ -15,6 +15,18 @@ This independent English source turns public Ranobes chapter text into PNG pages
 
 3. Open the new repository and install **Ranobes Reader**. The source has a Mature rating and follows the app’s content visibility rules.
 4. Select the source in Search and search for **Reader Preview**. Open **The Last Lantern** to test rendering without requesting any novel. Then search by title or paste a Ranobes novel URL.
+
+## Browse and sort
+
+Open **Discover → Ranobes Reader** and tap a row to see more.
+
+- **Latest Updates** follows [new chapter releases](https://ranobes.net/updates/) in order. When several chapters appear for one book, the list shows its newest one.
+- **Most Popular** follows the [catalog sorted by views](https://ranobes.net/f/sort=news_read/order=desc/). It includes books across the full catalog. Ratings and seasonal rankings are separate measures.
+- **All Novels** keeps the regular Ranobes catalog order.
+
+Set **Browse order** in the source settings to choose which row appears first. It also sets the default for an empty search. Refresh Discover after changing it.
+
+For a title search, open Ranobes Reader’s search filters and select one **Sort by** option. Most Popular uses the site’s view order. Latest Updates sorts matches by the latest chapter timestamp in batches of up to five result pages. A very broad title query can therefore show a newer result in a later batch. For a chronological list across the site, open Latest Updates in Discover. With no filter, title searches keep the site’s order.
 
 ## Reading
 
