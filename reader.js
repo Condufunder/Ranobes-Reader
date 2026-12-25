@@ -3,7 +3,8 @@
 const origin = 'https://ranobes.net'
 const repository = 'https://condufunder.github.io/Ranobes-Reader'
 const media = repository+'/RanobesReader/includes/'
-const marker = media+'page.png?rn='
+const marker = media+'sheet-'
+const capacityFor = size => Number(size)>=22?128:Number(size)>=18?192:320
 const example = 'reader-preview'
 const RanobesReaderInfo = {
   version:VERSION, name:'Ranobes Reader', icon:'icon.png', author:'Condufunder',
@@ -193,6 +194,9 @@ class RanobesReader {
   static preview(theme='amoled',face='sans',size='18',leading='1.5',paragraphs=sampleText){
     return png(typeset(paragraphs,styleFor(theme,face,size,leading)),0)
   }
+  static blankSheet(kib,paragraphs){
+    return fitPNG(RanobesReader.preview('amoled','sans','18','1.5',paragraphs),kib*1024)
+  }
   async read(key,otherwise){
     const value=await this.stateManager.retrieve('rr1_'+key)
     return value==null || value===''?otherwise:value
@@ -317,13 +321,20 @@ class RanobesReader {
   async replacePage(response) {
     const url=response.request.url
     if(!url.startsWith(marker))return response
-    const parts=/^([0-7])-([0-9a-z]+)-(\d+)$/.exec(url.slice(marker.length))
+    const parts=/^(128|192|320)\.png\?rn=([0-7])-([0-9a-z]+)-(\d+)$/.exec(url.slice(marker.length))
     if(!parts)return response
-    const record=await this.loadObject('slot'+parts[1])
-    if(!record || record.token!==parts[2] || !record.book.pages[+parts[3]])
+    const record=await this.loadObject('slot'+parts[2])
+    if(!record || record.token!==parts[3] || !record.book.pages[+parts[4]])
       throw Error('The local page has expired. Close and reopen the chapter.')
-    const bytes=png(record.book,Number(parts[3]))
-    response.rawData=App.createRawData({byteArray:bytes})
+    // App.createRawData can return null on iOS 0.8. App.createByteArray is a
+    // writable view of the existing native buffer. Keep its length and identity.
+    if(response.status!==200 || !response.rawData) throw Error('Missing page template. Reopen the chapter when online.')
+    const target=App.createByteArray(response.rawData)
+    if(!target || target.length!==Number(parts[1])*1024 || target[0]!==137 || target[1]!==80)
+      throw Error('Page template was changed or truncated. Reopen the chapter and retry.')
+    const bytes=png(record.book,Number(parts[4]),target.length)
+    if(typeof target.set==='function') target.set(bytes)
+    else for(let n=0;n<bytes.length;n++) target[n]=bytes[n]
     return response
   }
   async getChapterDetails(mangaId,chapterId){
@@ -343,7 +354,8 @@ class RanobesReader {
       const pending=this.queue.then(()=>this.keepBook(book))
       this.queue=pending.then(()=>{},()=>{})
       const key=await pending
-      pages=book.pages.map((_,i)=>marker+key+'-'+i)
+      const template=marker+capacityFor(book.style.size)+'.png?rn='
+      pages=book.pages.map((_,i)=>template+key+'-'+i)
     }
     return App.createChapterDetails({mangaId,id:chapterId,pages})
   }

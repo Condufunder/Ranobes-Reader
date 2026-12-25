@@ -4,6 +4,8 @@
 
 This independent English source turns public Ranobes chapter text into PNG pages on your device. It works with the Paperback 0.8 image reader interface. It is separate from ComixTo Plus.
 
+**Version 1.0.1** addresses the byteArray error on iOS. Refresh the repository, update Ranobes Reader, choose **Standard** under Page delivery, then close and reopen Reader Preview. Previously downloaded pages keep their old contents.
+
 ## Install
 
 1. Open the [install page](https://condufunder.github.io/Ranobes-Reader/) in Safari on your iPhone.
@@ -41,7 +43,7 @@ Choose Noto Sans or Noto Serif and a size from 14 through 24. Sizes are approxim
 
 Search, book details, covers, chapter lists and chapter content come directly from Ranobes. The extension includes no analytics or diagnostic upload. The repository does not contain novels.
 
-**Standard** mode keeps the latest eight rendered chapter layouts (including their text) and one recent chapter index in local extension storage. This lets Paperback request individual pages. For each page the app fetches a small static PNG from this repository’s GitHub Pages site. Its URL contains a local slot, random token and page number. The extension replaces the image bytes on your device. These requests do not include the title, chapter URL or text. As with any web request, GitHub can see the IP address and request timing.
+**Standard** mode keeps the latest eight rendered chapter layouts (including their text) and one recent chapter index in local extension storage. This lets Paperback request individual pages. For each page the app fetches a static PNG template of 128, 192 or 320 KiB from this repository’s GitHub Pages site. Its URL contains a size class, local slot, random token and page number. The extension writes the rendered image into the existing native buffer on your device. These requests do not include the title, chapter URL or text. As with any web request, GitHub can see the IP address and request timing.
 
 **Inline PNG** mode generates the full set of pages locally, without a placeholder request or a new chapter layout in extension storage. The app may still cache images, downloads and reading history. Use **Clear local page and list cache** in the source settings to clear the extension’s cache. Close open chapters first. This leaves Paperback’s own downloads and history alone.
 
@@ -62,5 +64,7 @@ The build expects NotoSans-Regular.ttf and NotoSerif-Regular.ttf in /usr/share/f
 - build.cjs produces the glyph masks from local fonts and bundles pako with the runtime.
 - test.cjs covers search, chapter listing and resumption, rendering, settings and page delivery.
 - index.html previews the same renderer with original sample text.
+
+For background on 0.8 image handling, see the [PopMango 0.8 conversion notes](https://github.com/PoppingMangoSources/popmango-paperback-sources/blob/3d79ec4631c121a9b35a034dd3337b522192b568/docs/CONVERSION.md). The renderer keeps the response length fixed using a private ancillary PNG chunk before IEND. A regression test simulates a failed raw data constructor and verifies the original buffer and decoded pixels.
 
 The site schema and parser behavior were informed by [Inkdex’s Ranobes extension for 0.9](https://github.com/PoppingMangoSources/general-extensions-mangago/tree/ffc30b9fc037238cd2df856763dd1aace418cdbb/src/Ranobes). This project is licensed under GPL-3.0-or-later. See [LICENSE](LICENSE), [NOTICES.txt](NOTICES.txt) and the embedded third-party licenses in the bundle.

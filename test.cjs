@@ -27,7 +27,9 @@ function mock(fixtures={},state=new Map()){
       assert.ok(html,'Unrecognized request '+route)
       return typeof html==='string'?{data:html,status:200}:html
     }}),
-    createRawData:({byteArray})=>Buffer.from(byteArray)
+    // iOS 0.8 supplies a writable view, but its raw-data constructor can fail.
+    createRawData:()=>null,
+    createByteArray:raw=>new Uint8Array(raw.buffer,raw.byteOffset,raw.byteLength)
   }
   for(const k of ['SourceManga','MangaInfo','PagedResults','Request','PartialSourceManga','Chapter','ChapterDetails',
     'HomeSection','DUIBinding','DUISelect','DUIInputField','DUIButton','DUISection'])App['create'+k]=v=>v
@@ -36,7 +38,17 @@ function mock(fixtures={},state=new Map()){
   const Reader=context.Sources.RanobesReader
   return {reader:new Reader(cheerio),state,calls,Reader,info:context.Sources.RanobesReaderInfo}
 }
-const render=async(reader,path)=>(await reader.requestManager.interceptor.interceptResponse({request:{url:path},status:200,rawData:Buffer.from('test')})).rawData
+async function render(reader,path) {
+  const name=path.match(/\/(sheet-\d+\.png)\?rn=/)
+  const rawData=name?fs.readFileSync('RanobesReader/includes/'+name[1]):Buffer.from('test')
+  const originalSize=rawData.length
+  const response=Object.freeze({request:{url:path},status:200,rawData})
+  const result=await reader.requestManager.interceptor.interceptResponse(response)
+  assert.equal(result,response)
+  assert.equal(result.rawData,rawData)
+  assert.equal(rawData.length,originalSize)
+  return rawData
+}
 const getUI=async r=>Object.fromEntries((await (await r.getSourceMenu()).rows()).map(v=>[v.id.slice(3),v]))
 const saved=(state,slot=0)=>JSON.parse(state.get('rr1_slot'+slot)).book
 const pixels=data=>PNG.sync.read(Buffer.from(data),{checkCRC:true})
@@ -108,7 +120,7 @@ test('article text, local persistence, unchanged ordinary images and opaque URLs
   const result=await reader.getChapterDetails(id,chapter)
   assert.equal(calls.length,1)
   const path=result.pages[0]
-  assert.match(path,/^https:\/\/condufunder\.github\.io\/Ranobes-Reader\/RanobesReader\/includes\/page\.png\?rn=0-[a-z0-9]+-0$/)
+  assert.match(path,/^https:\/\/condufunder\.github\.io\/Ranobes-Reader\/RanobesReader\/includes\/sheet-192\.png\?rn=0-[a-z0-9]+-0$/)
   assert.deepEqual(saved(state).pages[0].map(x=>x[1]),['Ice and rain & stars.','Night','Day'])
   const later=mock({},state).reader
   assert.equal(pixels(await render(later,path)).width,1040)
@@ -124,8 +136,8 @@ test('all four website palettes match decoded PNG endpoints, default and custom 
     await ui.theme.value.set([name])
     const detail=await reader.getChapterDetails('reader-preview','reader-preview')
     const bytes=await render(reader,detail.pages[0])
-    assert.ok(bytes.equals(Buffer.from(Reader.preview(name))))
     const decoded=pixels(bytes)
+    assert.ok(decoded.data.equals(pixels(Reader.preview(name)).data))
     assert.equal(decoded.data.subarray(0,3).toString('hex'),paper)
     assert.ok(decoded.data.includes(Buffer.from(ink+'ff','hex')))
     assert.ok(decoded.height>decoded.width*1.8)
@@ -137,6 +149,26 @@ test('all four website palettes match decoded PNG endpoints, default and custom 
   const style=await reader.settings()
   assert.equal(style.fg,'#123abc')
   assert.equal(style.bg,'#0a0b0c')
+})
+test('native 0.8 response rendering works at all template sizes, including a dense page',async()=>{
+  const chapter=head+'20.html'
+  const {reader}=mock({[chapter]:'<div id="arrticle"><p>'+('Bright stars and cold air. '.repeat(220))+'</p></div>'})
+  const ui=await getUI(reader)
+  for(const [size,kib] of [['14',320],['18',192],['22',128]]) {
+    await ui.size.value.set([size])
+    const detail=await reader.getChapterDetails(id,chapter)
+    const path=detail.pages[0]
+    assert.ok(path.includes('sheet-'+kib+'.png?rn='))
+    const bytes=await render(reader,path)
+    assert.equal(bytes.length,kib*1024)
+    assert.equal(bytes.subarray(-8,-4).toString(),'IEND')
+    const decoded=pixels(bytes)
+    assert.equal(decoded.width,2*Math.round(48*390/(2*Number(size))))
+    assert.ok(decoded.data.equals(pixels(reader.constructor.preview('amoled','sans',size,'1.5',['Bright stars and cold air. '.repeat(220)])).data))
+    const bad={request:{url:path},status:200,rawData:Buffer.from('bad')}
+    await assert.rejects(reader.requestManager.interceptor.interceptResponse(bad),/truncated/)
+    assert.equal(bad.rawData.toString(),'bad')
+  }
 })
 test('different text sizes, long unbroken words and complete page order',async()=>{
   const chapter=head+'20.html'

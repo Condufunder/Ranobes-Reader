@@ -105,9 +105,12 @@ pen.fillStyle='#e8dcfd'
 pen.beginPath();pen.moveTo(0,-113);pen.quadraticCurveTo(4,-82,29,-80);pen.quadraticCurveTo(4,-75,0,-48)
 pen.quadraticCurveTo(-4,-75,-29,-80);pen.quadraticCurveTo(-4,-82,0,-113);pen.fill()
 fs.writeFileSync(path.join(out,'icon.png'),canvas.toBuffer('image/png'))
-fs.writeFileSync(path.join(out,'page.png'),Reader.preview('amoled','sans','18','1.5',[
+const fallback=[
   'Paperback did not render this page.',
   'In Ranobes Reader settings, change Page delivery to Inline PNG and reopen the chapter.',
   'For a downloaded chapter, try a chapter you have not downloaded.'
-]))
+]
+fs.writeFileSync(path.join(out,'page.png'),Reader.preview('amoled','sans','18','1.5',fallback))
+for(const size of [128,192,320])
+  fs.writeFileSync(path.join(out,'sheet-'+size+'.png'),Reader.blankSheet(size,fallback))
 console.log('Built Ranobes Reader '+version+' ('+Buffer.byteLength(source)+' bytes)')

@@ -120,7 +120,21 @@ function chunk(tag,data){
   view.setUint32(8+data.length,(crc^0xffffffff)>>>0)
   return result
 }
-function png(book,index) {
+// Paperback 0.8 lets us edit a response in place, but not grow its native
+// data. A private PNG ancillary chunk gives the final image an exact length.
+// Keeping IEND last also makes the file valid for strict offline decoders.
+function fitPNG(bytes,capacity) {
+  if(!capacity || capacity===bytes.length) return bytes
+  const space=capacity-bytes.length
+  if(space<12) throw Error('This page is too dense. Increase Text size and reopen the chapter.')
+  const end=bytes.length-12
+  const result=new Uint8Array(capacity)
+  result.set(bytes.subarray(0,end))
+  result.set(chunk('rpAd',new Uint8Array(space-12)),end)
+  result.set(bytes.subarray(end),capacity-12)
+  return result
+}
+function png(book,index,capacity) {
   const {width,height,margin,pages,style}=book
   const font=fontFace(style.face)
   const stride=1+width/2
@@ -157,10 +171,12 @@ function png(book,index) {
   const view=new DataView(header.buffer)
   view.setUint32(0,width);view.setUint32(4,height)
   header[8]=4;header[9]=3
+  let payload=zip.deflate(raster,{level:1})
+  if(capacity && payload.length+160>capacity) payload=zip.deflate(raster,{level:8})
   const chunks=[new Uint8Array([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('PLTE',palette),
-    chunk('IDAT',zip.deflate(raster,{level:1})),chunk('IEND',new Uint8Array(0))]
+    chunk('IDAT',payload),chunk('IEND',new Uint8Array(0))]
   const result=new Uint8Array(chunks.reduce((size,a)=>size+a.length,0))
   let offset=0
   for(const c of chunks){ result.set(c,offset);offset+=c.length }
-  return result
+  return fitPNG(result,capacity)
 }
