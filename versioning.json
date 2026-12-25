@@ -1,0 +1,27 @@
+{
+  "buildTime": "2026-12-25T09:15:32.617Z",
+  "sources": [
+    {
+      "id": "RanobesReader",
+      "name": "Ranobes Reader",
+      "author": "Condufunder",
+      "desc": "English light novels with four Ranobes color themes, adjustable type and local page rendering for Paperback 0.8.",
+      "website": "https://github.com/Condufunder/Ranobes-Reader",
+      "contentRating": "MATURE",
+      "version": "1.0.0",
+      "icon": "icon.png",
+      "tags": [
+        {
+          "text": "English",
+          "type": "info"
+        }
+      ],
+      "websiteBaseURL": "https://ranobes.net",
+      "intents": 53
+    }
+  ],
+  "builtWith": {
+    "toolchain": "0.8.7",
+    "types": "0.8.7"
+  }
+}

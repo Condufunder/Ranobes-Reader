@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Run against the built bundle in a JS environment without Canvas, DOM, atob or fetch.
+const {test}=require('node:test')
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const vm=require('node:vm')
+const {PNG}=require('pngjs')
+const cheerio=require(process.env.TEST_CHEERIO || 'cheerio')
+const source=fs.readFileSync('RanobesReader/source.js','utf8')
+const url='https://ranobes.net'
+const id='/novels/101-the-lantern.html',head='/the-lantern-101/'
+const catalog='<article class="block story shortstory"><h2 class="title"><a href="'+url+id+'">The Lantern</a></h2><figure class="cover"><img class="cover__img" src="/uploads/posts/thumb.jpg"></figure></article><div class="navigation"><div class="page_next"><a href="/page/2/">2</a></div></div>'
+const info='<h1 class="title">The Lantern<span class="subtitle">by Al</span></h1><div class="r-fullstory-poster"><figure class="cover" style="background-image:url(/uploads/posts/book.png)"></figure></div><div class="r-desription"><div class="cont-text">Lines &amp; stars</div></div><ul class="r-fullstory-spec"><li>Authors: Al</li><li>Status in COO: Ongoing</li></ul>'
+const article='<div id="arrticle"><p>Ice <b>and</b> rain &amp; stars.</p><div class="pubadx">Advert</div><script>throw Error("never execute")</script>Night<br>Day</div><p>Comments</p>'
+const row=n=>({link:url+head+Math.round(n*10+10)+'.html',title:'Chapter '+n+': A "word" } in a title',date:'2026-01-07 12:00:00'})
+const index=(page,nums,count=5,total=3)=>'<script>window.__DATA__ = '+JSON.stringify({chapters:nums.map(row),pages_count:total,count_all:count,cstart:page})+'; window.other = {};</script>'
+function mock(fixtures={},state=new Map()){
+  const calls=[]
+  const App={
+    createSourceStateManager:()=>({retrieve:async k=>state.get(k),store:async(k,v)=>state.set(k,v)}),
+    createRequestManager:config=>({...config,schedule:async req=>{
+      assert.equal(req.method,'GET')
+      assert.ok(req.url.startsWith(url+'/'))
+      const route=req.url.slice(url.length)
+      calls.push(route)
+      const html=fixtures[route]
+      assert.ok(html,'Unrecognized request '+route)
+      return typeof html==='string'?{data:html,status:200}:html
+    }}),
+    createRawData:({byteArray})=>Buffer.from(byteArray)
+  }
+  for(const k of ['SourceManga','MangaInfo','PagedResults','Request','PartialSourceManga','Chapter','ChapterDetails',
+    'HomeSection','DUIBinding','DUISelect','DUIInputField','DUIButton','DUISection'])App['create'+k]=v=>v
+  const context={App}
+  vm.runInNewContext(source,context,{timeout:2500,contextCodeGeneration:{strings:false,wasm:false}})
+  const Reader=context.Sources.RanobesReader
+  return {reader:new Reader(cheerio),state,calls,Reader,info:context.Sources.RanobesReaderInfo}
+}
+const render=async(reader,path)=>(await reader.requestManager.interceptor.interceptResponse({request:{url:path},status:200,rawData:Buffer.from('test')})).rawData
+const getUI=async r=>Object.fromEntries((await (await r.getSourceMenu()).rows()).map(v=>[v.id.slice(3),v]))
+const saved=(state,slot=0)=>JSON.parse(state.get('rr1_slot'+slot)).book
+const pixels=data=>PNG.sync.read(Buffer.from(data),{checkCRC:true})
+const colors={green:['ffffff','1a1a1a'],dark:['474747','cccccc'],blue:['2d3649','bec3ce'],amoled:['19191a','cccccc']}
+test('0.8 manifest, install link and bundle exports match',()=>{
+  const {reader,info}=mock()
+  const entry=require('./versioning.json').sources[0]
+  assert.equal(info.version,entry.version)
+  assert.equal(info.name,entry.name)
+  assert.equal(entry.intents,53)
+  assert.equal(reader.constructor.name,entry.id)
+  assert.equal(pixels(fs.readFileSync(entry.id+'/includes/'+entry.icon)).width,256)
+  const html=fs.readFileSync('index.html','utf8')
+  const deep=new URL(html.match(/href="(paperback:[^"]+)"/)[1].replace(/&amp;/g,'&'))
+  assert.equal(deep.searchParams.get('url'),'https://condufunder.github.io/Ranobes-Reader')
+  assert.equal(deep.searchParams.get('displayName'),entry.name)
+})
+test('search, direct novel links, discovery, pagination and details',async()=>{
+  const {reader,calls}=mock({'/f/l.title=The+Lantern/':catalog,'/novels/':catalog,'/novels/page/2/':catalog,[id]:info})
+  const hits=await reader.getSearchResults({title:'The Lantern'})
+  assert.equal(hits.results[0].mangaId,id)
+  assert.equal(hits.results[0].image,url+'/uploads/posts/thumb.jpg')
+  assert.equal(hits.metadata.page,2)
+  const home=[]
+  await reader.getHomePageSections(s=>home.push(s))
+  assert.equal(home[0].items[0].title,'Reader Preview')
+  assert.equal(home[1].items[0].title,'The Lantern')
+  await reader.getViewMoreItems('novels',hits.metadata)
+  assert.equal(calls[2],'/novels/page/2/')
+  const book=await reader.getMangaDetails(id)
+  assert.equal(book.mangaInfo.titles[0],'The Lantern')
+  assert.equal(book.mangaInfo.author,'Al')
+  assert.equal(book.mangaInfo.status,'Ongoing')
+  assert.equal(book.mangaInfo.desc,'Lines & stars')
+  assert.equal(book.mangaInfo.image,url+'/uploads/posts/book.png')
+  assert.equal((await reader.searchRequest({title:url+id})).results[0].mangaId,id)
+})
+test('newest first, decimal numbers, chapter zero, deduplication and dates',async()=>{
+  const {reader,calls}=mock({'/chapters/101/':index(1,[3,2.5]),'/chapters/101/page/2/':index(2,[2.5,2,1]),'/chapters/101/page/3/':index(3,[0])})
+  const [rows]=await Promise.all([reader.getChapters(id),reader.getChapters(id)])
+  assert.deepEqual(Array.from(rows,r=>r.chapNum),[3,2.5,2,1,0])
+  assert.equal(rows[0].name,'A "word" } in a title')
+  assert.equal(rows[0].time.toISOString(),'2026-01-07T12:00:00.000Z')
+  assert.equal(calls.length,3)
+})
+test('interrupted list resumes, long series never returns a silent partial list',async()=>{
+  const routes={'/chapters/101/':index(1,[4,3],5,4),'/chapters/101/page/2/':index(2,[2],5,4),
+    '/chapters/101/page/3/':index(3,[1],5,4),'/chapters/101/page/4/':{status:503}}
+  const {reader,state}=mock(routes)
+  await assert.rejects(reader.getChapters(id),/site check/)
+  routes['/chapters/101/page/4/']=index(4,[0],5,4)
+  const again=mock(routes,state)
+  assert.equal((await again.reader.getChapters(id)).length,5)
+  assert.ok(!again.calls.includes('/chapters/101/page/2/'))
+  await assert.rejects(mock({'/chapters/101/':index(1,[1],9,1)}).reader.getChapters(id),/Only 1 of 9/)
+  await assert.rejects(mock({'/chapters/101/':index(2,[1])}).reader.getChapters(id),/another chapter page/)
+})
+test('chapter DOM fallback and safe URLs',async()=>{
+  const {reader,calls}=mock({'/chapters/101/':'<div class="chapters__container"><div class="cat_block"><a title="Chapter 7" href="'+head+'30.html">x</a></div></div>'})
+  assert.equal((await reader.getChapters(id))[0].chapNum,7)
+  await assert.rejects(reader.getChapterDetails(id,'https://example.com'+head+'20.html'),/Invalid/)
+  await assert.rejects(reader.getChapterDetails(id,'/different-102/87.html'),/Refresh/)
+  await assert.rejects(reader.getMangaDetails('//example.com/novels/101-abc.html'),/Invalid/)
+  assert.equal(calls.length,1)
+})
+test('article text, local persistence, unchanged ordinary images and opaque URLs',async()=>{
+  const chapter=head+'20.html'
+  const {reader,state,calls}=mock({[chapter]:article})
+  const result=await reader.getChapterDetails(id,chapter)
+  assert.equal(calls.length,1)
+  const path=result.pages[0]
+  assert.match(path,/^https:\/\/condufunder\.github\.io\/Ranobes-Reader\/RanobesReader\/includes\/page\.png\?rn=0-[a-z0-9]+-0$/)
+  assert.deepEqual(saved(state).pages[0].map(x=>x[1]),['Ice and rain & stars.','Night','Day'])
+  const later=mock({},state).reader
+  assert.equal(pixels(await render(later,path)).width,1040)
+  assert.equal((await render(later,url+'/uploads/posts/thumb.jpg')).toString(),'test')
+  await (await getUI(reader)).clear.onTap()
+  await assert.rejects(render(later,path),/expired/)
+})
+test('all four website palettes match decoded PNG endpoints, default and custom controls',async()=>{
+  const {reader,Reader}=mock()
+  const ui=await getUI(reader)
+  assert.equal((await ui.theme.value.get())[0],'amoled')
+  for(const [name,[paper,ink]] of Object.entries(colors)){
+    await ui.theme.value.set([name])
+    const detail=await reader.getChapterDetails('reader-preview','reader-preview')
+    const bytes=await render(reader,detail.pages[0])
+    assert.ok(bytes.equals(Buffer.from(Reader.preview(name))))
+    const decoded=pixels(bytes)
+    assert.equal(decoded.data.subarray(0,3).toString('hex'),paper)
+    assert.ok(decoded.data.includes(Buffer.from(ink+'ff','hex')))
+    assert.ok(decoded.height>decoded.width*1.8)
+  }
+  await ui.theme.value.set(['custom'])
+  await ui.bg.value.set('0a0b0c')
+  await ui.fg.value.set('#123ABC')
+  await assert.rejects(ui.fg.value.set('xx'),/hexadecimal/)
+  const style=await reader.settings()
+  assert.equal(style.fg,'#123abc')
+  assert.equal(style.bg,'#0a0b0c')
+})
+test('different text sizes, long unbroken words and complete page order',async()=>{
+  const chapter=head+'20.html'
+  const words=Array.from({length:4000},(_,i)=>'Word'+i).join(' ')
+  const {reader,state}=mock({[chapter]:'<div id="arrticle"><p>'+words+'</p><p>'+'M'.repeat(350)+'</p></div>'})
+  const ui=await getUI(reader)
+  await ui.size.value.set(['14'])
+  const small=await reader.getChapterDetails(id,chapter)
+  await ui.size.value.set(['24'])
+  await ui.leading.value.set(['1.75'])
+  await ui.face.value.set(['serif'])
+  const large=await reader.getChapterDetails(id,chapter)
+  assert.ok(large.pages.length>small.pages.length)
+  const book=saved(state,1)
+  const lines=book.pages.flat()
+  assert.equal(lines.map(l=>l[1]).join('').replace(/ /g,''),words.replace(/ /g,'')+'M'.repeat(350))
+  assert.ok(lines.every(([y])=>y>=book.margin+45 && y<book.height-book.margin))
+  assert.ok(large.pages.every(p=>!small.pages.includes(p)))
+  assert.equal(pixels(await render(reader,large.pages[large.pages.length-1])).width,book.width)
+})
+test('inline mode is local, the standard cache is bounded and false content is rejected',async()=>{
+  const {reader,state,calls}=mock({[head+'20.html']:'<div id="arrticle"><script>no()</script></div>'})
+  const ui=await getUI(reader)
+  await ui.delivery.value.set(['inline'])
+  const detail=await reader.getChapterDetails('reader-preview','reader-preview')
+  assert.equal(calls.length,0)
+  assert.equal(state.get('rr1_slot0'),undefined)
+  assert.equal(pixels(Buffer.from(detail.pages[0].split(',')[1],'base64')).width,1040)
+  await ui.delivery.value.set(['https'])
+  const batch=await Promise.all(Array.from({length:9},()=>reader.getChapterDetails('reader-preview','reader-preview')))
+  assert.equal([...state.keys()].filter(k=>k.startsWith('rr1_slot')).length,8)
+  await assert.rejects(render(reader,batch[0].pages[0]),/expired/)
+  await assert.rejects(reader.getChapterDetails(id,head+'20.html'),/no readable/)
+})

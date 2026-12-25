@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#151419">
+<meta name="referrer" content="no-referrer">
+<title>Ranobes Reader for Paperback 0.8</title>
+<link rel="icon" type="image/png" href="RanobesReader/includes/icon.png">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#151419;color:#f7f4fb;--muted:#bfbac9;--purple:#d4adff}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 78% 30%,#292236 0%,transparent 55%)}
+main,header,footer{width:min(94%,1030px);padding-inline:24px;margin:auto}
+header,footer,.bar,.colors,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding-block:32px 18px}
+.brand{display:flex;align-items:center;gap:12px;font-weight:600;letter-spacing:.2px}
+.brand img{border-radius:12px;box-shadow:0 0 0 1px #fff2}
+a{color:inherit;text-underline-offset:4px}
+header a,footer a{color:var(--muted);font-size:.9rem}
+main{display:grid;grid-template-columns:1.1fr .9fr;gap:clamp(36px,6vw,96px);align-items:center;padding-block:48px 64px}
+h1{font:normal clamp(3.4rem,6.8vw,5.6rem)/.98 Georgia,serif;letter-spacing:-.05em;margin:20px 0}
+h1 em{color:var(--purple)}
+p{color:var(--muted);margin:0 0 22px}
+.label{font-size:.73rem;text-transform:uppercase;letter-spacing:.16em;color:var(--purple);font-weight:650}
+.actions{justify-content:flex-start;flex-wrap:wrap}
+button,.install,select{font:inherit;color:inherit;border:1px solid #ffffff32;background:#28252e;cursor:pointer;padding:12px 16px;border-radius:13px}
+.install{display:inline-flex;align-items:center;justify-content:center;color:#231330;background:var(--purple);font-weight:650;text-decoration:none;gap:10px}
+.install svg{width:20px;height:20px}
+button:hover,select:hover,.install:hover{filter:brightness(1.1)}
+:focus-visible{outline:3px solid #8db2ff;outline-offset:4px}
+details{font-size:.9rem;margin:18px 0 24px;color:var(--muted)}
+summary{cursor:pointer}
+code{display:block;overflow-wrap:anywhere;margin:10px 0;color:#f5ecff;user-select:all;background:#0003;padding:12px}
+ol{padding-left:22px;color:var(--muted);font-size:.95rem}
+li{padding:3px 0 3px 5px}
+li::marker{color:var(--purple)}
+b{color:#fcf8ff;font-weight:600}
+.preview{background:#222028;border:1px solid #ffffff1c;border-radius:26px;padding:19px;box-shadow:0 22px 68px #0003;width:100%;max-width:410px;justify-self:center}
+.bar{margin-bottom:14px;gap:8px}
+h2{font-size:.98rem;margin:0;font-weight:600}
+#current{color:var(--muted);font-size:.89rem}
+.sample{border-radius:14px;overflow:hidden;border:1px solid #ffffff16;background:#19191a}
+#page{display:block;width:100%;height:auto;aspect-ratio:1/1.36;object-fit:cover;object-position:top}
+.colors{padding:18px 5px 14px;justify-content:space-around}
+.colors button{width:42px;height:42px;padding:0;border-radius:50%;border:5px solid var(--ring);background:var(--bg);color:var(--ink);font-size:1.22rem;font-weight:bold}
+.colors button[aria-pressed=true]{outline:2px solid #f7effe;outline-offset:4px}
+.colors button[aria-pressed=true]::after{content:'✓'}
+select{padding:7px 6px;width:100%;font-size:1rem}
+select:last-child{max-width:100px}
+.controls{display:flex;gap:10px;margin:6px 0 14px}
+.preview p{font-size:.82rem;margin:0;text-align:center;line-height:1.5}
+footer{border-top:1px solid #fff2;padding-block:22px 34px;color:var(--muted);font-size:.84rem;flex-wrap:wrap}
+@media(max-width:760px){
+main,header,footer{width:min(100%,550px);padding-inline:21px}
+header{padding-block:20px 8px}.brand{font-size:.94rem}
+main{grid-template-columns:1fr;padding-block:28px 36px;gap:18px}
+h1{font-size:clamp(2.7rem,11.8vw,4.8rem);margin:13px 0}
+.actions{gap:10px}.install{flex:1;white-space:nowrap}
+button,.install{font-size:.94rem;padding:13px 12px}#copy{white-space:nowrap}
+.preview{padding:16px}
+}
+@media(max-width:355px){.actions>*{flex:1 1 100%}.brand img{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="RanobesReader/includes/icon.png" alt="" width="40" height="40">Ranobes Reader</div>
+  <a href="https://github.com/Condufunder/Ranobes-Reader">GitHub ↗</a>
+</header>
+<main>
+<section>
+  <div class="label">Paperback 0.8 · English</div>
+  <h1>Ranobes <em>Reader</em></h1>
+  <p>Read light novels in Paperback. Choose a Ranobes theme, adjust the type, and turn pages rendered on your phone.</p>
+  <div class="actions">
+    <a class="install" href="paperback://addRepo?displayName=Ranobes%20Reader&amp;url=https%3A%2F%2Fcondufunder.github.io%2FRanobes-Reader"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>Add to Paperback</a>
+    <button type="button" id="copy" aria-live="polite">Copy URL</button>
+  </div>
+  <details id="manual"><summary>Manual installation</summary>
+    <code id="url">https://condufunder.github.io/Ranobes-Reader</code>
+    Paste this address into the external repository list under Paperback’s source settings.
+  </details>
+  <ol>
+    <li>In Safari, tap <b>Add to Paperback</b> and confirm the repository.</li>
+    <li>Open the repository and install <b>Ranobes Reader</b>.</li>
+    <li>Search for <b>Reader Preview</b> to try the sample, or find a novel by title.</li>
+  </ol>
+  <details><summary>Changing the theme or fixing blank pages</summary>
+    <p>Open Ranobes Reader in Paperback’s source settings. Choose your page theme, typeface, size and spacing, then reopen a chapter. Already downloaded pages keep their original colors.</p>
+    <p>If you see the fallback page, try <b>Page delivery → Inline PNG</b>. If a site check is required, open Ranobes in Paperback’s website viewer and complete it there.</p>
+  </details>
+</section>
+<section class="preview" aria-labelledby="title">
+  <div class="bar"><h2 id="title">Try the reader</h2><span id="current" aria-live="polite">Dark Amoled</span></div>
+  <div class="sample"><img id="page" alt="Sample page from The Last Lantern"></div>
+  <div role="group" class="colors" aria-label="Theme">
+    <button aria-label="Green" title="Green" aria-pressed="false" data-theme="green" style="--bg:#fff;--ink:#1a1a1a;--ring:#96b28b"></button>
+    <button aria-label="Dark Green" title="Dark Green" aria-pressed="false" data-theme="dark" style="--bg:#474747;--ink:#ccc;--ring:#96b28b"></button>
+    <button aria-label="Dark Blue" title="Dark Blue" aria-pressed="false" data-theme="blue" style="--bg:#2d3649;--ink:#bec3ce;--ring:#7290c1"></button>
+    <button aria-label="Dark Amoled" title="Dark Amoled" aria-pressed="true" data-theme="amoled" style="--bg:#19191a;--ink:#c388f4;--ring:#c388f4"></button>
+  </div>
+  <div class="controls">
+    <select aria-label="Typeface" id="font"><option value="sans">Noto Sans</option><option value="serif">Noto Serif</option></select>
+    <select aria-label="Size" id="size"><option>14</option><option>16</option><option selected>18</option><option>20</option><option>22</option><option>24</option></select>
+  </div>
+  <p>This preview uses the extension’s renderer.<br>Choose your settings again in Paperback.</p>
+</section>
+</main>
+<footer><span>Ranobes Reader 1.0.0 · Independent extension</span><a href="https://github.com/Condufunder/Ranobes-Reader#privacy">How page rendering works</a></footer>
+<script src="RanobesReader/source.js"></script>
+<script>
+const el=id=>document.getElementById(id)
+const buttons=[...document.querySelectorAll('[data-theme]')]
+let selected=buttons.find(b=>b.getAttribute('aria-pressed')==='true'),lastURL
+function update(){
+  buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===selected)))
+  el('current').textContent=selected.title
+  const bytes=window.Sources.RanobesReader.preview(selected.dataset.theme,el('font').value,el('size').value)
+  if(lastURL)URL.revokeObjectURL(lastURL)
+  lastURL=URL.createObjectURL(new Blob([bytes],{type:'image/png'}))
+  el('page').src=lastURL
+}
+el('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(el('url').textContent);el('copy').textContent='Copied'}
+  catch(_){el('manual').open=true;const r=document.createRange();r.selectNodeContents(el('url'));const s=window.getSelection();s.removeAllRanges();s.addRange(r)}
+}
+buttons.forEach(b=>b.onclick=()=>{selected=b;update()})
+el('size').onchange=el('font').onchange=update
+update()
+</script>
+</body></html>
